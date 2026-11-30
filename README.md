@@ -20,10 +20,17 @@
 | 파일 | 내용 |
 |---|---|
 | `index.html`, `assets/main.js` | 설치·실행 화면. `main.js`의 앞부분은 아래 Nostalgist 기반 실행기 번들, 뒷부분이 이 페이지용 코드입니다. |
-| `assets/builder.js` | 원본 zip과 패치 zip을 16MB씩 순서대로 읽어 압축 없는(store) `.mkxpz` 묶음을 OPFS에 만드는 워커 |
+| `assets/builder.js` | 원본 zip과 패치 zip을 16MB씩 순서대로 읽어 압축 없는 비고형 7z 묶음(`pokemonz.7z`)을 OPFS에 만드는 워커. 세이브 백업 쓰기도 맡습니다. |
 | `assets/pz_fix.rb` | 엔진 시작 전에 실행하는 보정 스크립트(Preload). `main.js`에도 같은 내용이 들어 있습니다. |
 | `mkxp-z_libretro.js`, `.wasm` | mkxp-z libretro 코어 + RetroArch 웹 빌드 |
 | `coi-serviceworker.min.js` | GitHub Pages에서 SharedArrayBuffer를 쓰기 위한 cross-origin isolation 서비스 워커 |
+
+시작 속도를 위한 구성:
+
+- 게임 묶음은 zip이 아니라 7z입니다. 엔진(PhysFS)은 zip이면 파일 정보를 볼 때마다 디스크의 로컬 헤더를 다시 읽어 시작에 1분 넘게 걸렸습니다. 7z는 목록을 한 번에 읽습니다.
+- 엔진의 세이브 폴더는 메모리에 둡니다. 시작할 때 OPFS의 세이브를 메모리로 복사하고, 3초마다(그리고 탭을 벗어날 때) 바뀐 파일만 OPFS `saves/mkxp-z/`에 백업합니다.
+  세이브 폴더가 OPFS에 있으면 엔진이 게임 파일을 찾을 때마다 OPFS를 먼저 뒤져 느려집니다.
+- 크기 0인 원본 파일(`Data/amadeus.dat`, `Data/progreso1.dat` 등)은 7z 판독기가 열지 못해 세이브 폴더에 둡니다.
 
 `pz_fix.rb`가 보정하는 것(libretro 판 엔진과 Windows 전용 코드의 차이):
 

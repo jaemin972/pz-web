@@ -13,6 +13,50 @@ function cp437(bytes) {
   return s;
 }
 
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(u8) {
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// 7z 헤더용 가변 길이 바이트 버퍼
+class ByteBuf {
+  constructor() { this.a = new Uint8Array(1 << 20); this.n = 0; }
+  need(k) {
+    if (this.n + k <= this.a.length) return;
+    let m = this.a.length * 2;
+    while (m < this.n + k) m *= 2;
+    const b = new Uint8Array(m);
+    b.set(this.a.subarray(0, this.n));
+    this.a = b;
+  }
+  byte(v) { this.need(1); this.a[this.n++] = v & 0xff; }
+  u32(v) { this.need(4); for (let i = 0; i < 4; i++) { this.a[this.n++] = v & 0xff; v = Math.floor(v / 256); } }
+  u64(v) { this.need(8); for (let i = 0; i < 8; i++) { this.a[this.n++] = v % 256; v = Math.floor(v / 256); } }
+  // 7z NUMBER: 첫 바이트의 앞쪽 1비트 개수만큼 뒤에 리틀엔디언 바이트가 붙는다.
+  num(v) {
+    let first = 0, mask = 0x80, i;
+    for (i = 0; i < 8; i++) {
+      if (v < 2 ** (7 * (i + 1))) { first |= Math.floor(v / 2 ** (8 * i)) & 0xff; break; }
+      first |= mask;
+      mask >>= 1;
+    }
+    this.byte(first);
+    for (let j = 0; j < i; j++) { this.byte(v % 256); v = Math.floor(v / 256); }
+  }
+  bytes(u8) { this.need(u8.length); this.a.set(u8, this.n); this.n += u8.length; }
+  view() { return this.a.subarray(0, this.n); }
+}
+
 async function readBytes(file, start, len) {
   return new Uint8Array(await file.slice(start, start + len).arrayBuffer());
 }
@@ -119,7 +163,7 @@ async function writeFiles(files) {
     for (const n of f.path.slice(0, -1)) d = await d.getDirectoryHandle(n, { create: true });
     const fh = await d.getFileHandle(f.path[f.path.length - 1], { create: true });
     const h = await fh.createSyncAccessHandle();
-    const u8 = enc.encode(f.text);
+    const u8 = f.data ? f.data : enc.encode(f.text);
     h.truncate(0);
     h.write(u8, { at: 0 });
     h.flush();
@@ -129,11 +173,22 @@ async function writeFiles(files) {
 
 self.onmessage = async (ev) => {
   if (ev.data.type === "write") {
-    try { await writeFiles(ev.data.files); self.postMessage({ type: "done" }); }
+    try {
+      await writeFiles(ev.data.files || []);
+      const root = await navigator.storage.getDirectory();
+      for (const p of ev.data.removes || []) {
+        try {
+          let d = root;
+          for (const n of p.slice(0, -1)) d = await d.getDirectoryHandle(n);
+          await d.removeEntry(p[p.length - 1]);
+        } catch (e) {}
+      }
+      self.postMessage({ type: "done" });
+    }
     catch (err) { self.postMessage({ type: "error", text: String((err && err.message) || err) }); }
     return;
   }
-  const { game, patches, outName, markName, markText } = ev.data;
+  const { game, patches, outName, markName, markText, saveDir, oldNames } = ev.data;
   const post = (m) => self.postMessage(m);
   let ah = null;
   try {
@@ -227,38 +282,24 @@ self.onmessage = async (ev) => {
     };
     const view = (start, end) => wBuf.subarray(start - wStart, end - wStart);
 
-    const enc = new TextEncoder();
-    const central = [];
+    // ---- 7z(무압축, 비고형) 묶음으로 쓴다 ----
+    // 엔진(PhysFS)은 zip이면 파일 정보를 볼 때마다 디스크의 로컬 헤더를 다시 읽어 시작이 매우 느리다.
+    // 7z는 목록을 한 번에 읽어 메모리에 두므로 훨씬 빠르다. 크기 0인 파일은 7z 판독기가 열지 못해 세이브 폴더에 따로 둔다.
+    const files = [];   // { name, size, crc }
+    const empties = [];
+    write(new Uint8Array(32));   // 시그니처 헤더 자리(마지막에 채운다)
     let done = 0;
     let lastPost = 0;
-    const hdr = new DataView(new ArrayBuffer(30));
-    const hdrU8 = new Uint8Array(hdr.buffer);
     for (const { rel, e } of list) {
+      if (e.usize === 0) { empties.push(rel); continue; }
       await ensure(e.file, e.loff, e.loff + 30);
       const lh = view(e.loff, e.loff + 30);
       const lv = new DataView(lh.buffer, lh.byteOffset, 30);
       if (lv.getUint32(0, true) !== 0x04034b50) throw new Error(`${rel}: zip 데이터가 손상되었습니다.`);
       const start = e.loff + 30 + lv.getUint16(26, true) + lv.getUint16(28, true);
 
-      const nameU8 = enc.encode(rel);
-      const hdrOff = pos;
-      hdr.setUint32(0, 0x04034b50, true);
-      hdr.setUint16(4, 20, true);
-      hdr.setUint16(6, 0x0800, true);
-      hdr.setUint16(8, 0, true);
-      hdr.setUint16(10, 0, true);
-      hdr.setUint16(12, 0x21, true);
-      hdr.setUint32(14, e.crc, true);
-      hdr.setUint32(18, e.usize, true);
-      hdr.setUint32(22, e.usize, true);
-      hdr.setUint16(26, nameU8.length, true);
-      hdr.setUint16(28, 0, true);
-      write(hdrU8);
-      write(nameU8);
-
       let written = 0;
       if (e.method === 0) {
-        // 저장(무압축) 항목은 창 단위로 그대로 복사한다.
         let off = start;
         const end = start + e.csize;
         while (off < end) {
@@ -278,7 +319,7 @@ self.onmessage = async (ev) => {
         throw new Error(`${rel}: 지원하지 않는 압축 방식(${e.method})입니다.`);
       }
       if (written !== e.usize) throw new Error(`${rel}: 압축 해제 크기가 맞지 않습니다.`);
-      central.push({ nameU8, crc: e.crc, size: e.usize, off: hdrOff });
+      files.push({ name: rel, size: e.usize, crc: e.crc >>> 0 });
       done += e.usize;
       const now = Date.now();
       if (now - lastPost > 250) {
@@ -287,40 +328,63 @@ self.onmessage = async (ev) => {
       }
     }
 
-    const cdStart = pos;
-    for (const c of central) {
-      const h = new DataView(new ArrayBuffer(46));
-      h.setUint32(0, 0x02014b50, true);
-      h.setUint16(4, 20, true);
-      h.setUint16(6, 20, true);
-      h.setUint16(8, 0x0800, true);
-      h.setUint16(10, 0, true);
-      h.setUint16(12, 0, true);
-      h.setUint16(14, 0x21, true);
-      h.setUint32(16, c.crc, true);
-      h.setUint32(20, c.size, true);
-      h.setUint32(24, c.size, true);
-      h.setUint16(28, c.nameU8.length, true);
-      h.setUint32(42, c.off, true);
-      write(new Uint8Array(h.buffer));
-      write(c.nameU8);
+    const N = files.length;
+    const h = new ByteBuf();
+    h.byte(0x01);                 // kHeader
+    h.byte(0x04);                 // kMainStreamsInfo
+    h.byte(0x06); h.num(0); h.num(N);          // kPackInfo, PackPos, NumPackStreams
+    h.byte(0x09); for (const f of files) h.num(f.size);
+    h.byte(0x00);
+    h.byte(0x07); h.byte(0x0b); h.num(N); h.byte(0);   // kUnPackInfo, kFolder, NumFolders, External
+    for (let i = 0; i < N; i++) { h.byte(0x01); h.byte(0x01); h.byte(0x00); }   // 코더 1개, Copy
+    h.byte(0x0c); for (const f of files) h.num(f.size);
+    h.byte(0x00);
+    h.byte(0x08); h.byte(0x0a); h.byte(1);     // kSubStreamsInfo, kCRC, AllAreDefined
+    for (const f of files) h.u32(f.crc);
+    h.byte(0x00);
+    h.byte(0x00);                 // kMainStreamsInfo 끝
+    h.byte(0x05); h.num(N);       // kFilesInfo
+    let namesLen = 1;
+    for (const f of files) namesLen += (f.name.length + 1) * 2;
+    h.byte(0x11); h.num(namesLen); h.byte(0);
+    h.need(namesLen);
+    for (const f of files) {
+      for (let i = 0; i < f.name.length; i++) { const c = f.name.charCodeAt(i); h.a[h.n++] = c & 0xff; h.a[h.n++] = c >>> 8; }
+      h.a[h.n++] = 0; h.a[h.n++] = 0;
     }
-    const cdSize = pos - cdStart;
-    const eo = new DataView(new ArrayBuffer(22));
-    eo.setUint32(0, 0x06054b50, true);
-    eo.setUint16(8, central.length, true);
-    eo.setUint16(10, central.length, true);
-    eo.setUint32(12, cdSize, true);
-    eo.setUint32(16, cdStart, true);
-    write(new Uint8Array(eo.buffer));
+    h.byte(0x00);                 // kFilesInfo 끝
+    h.byte(0x00);                 // kHeader 끝
+    const hdrBytes = h.view();
+    const hdrOff = pos;
+    write(hdrBytes);
     flushOut();
     if (flushed !== pos) throw new Error("저장 크기가 맞지 않습니다.");
+
+    const sig = new ByteBuf();
+    sig.bytes(new Uint8Array([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0x00, 0x04]));
+    const sh = new ByteBuf();
+    sh.u64(hdrOff - 32);
+    sh.u64(hdrBytes.length);
+    sh.u32(crc32(hdrBytes));
+    sig.u32(crc32(sh.view()));
+    sig.bytes(sh.view());
+    if (ah.write(sig.view(), { at: 0 }) !== 32) throw new Error("저장 공간에 쓰지 못했습니다.");
     ah.truncate(pos);
     ah.flush();
     ah.close();
     ah = null;
     obuf = null;
     wBuf = null;
+
+    // 크기 0인 파일은 세이브 폴더(게임 폴더 위에 겹쳐 보이는 곳)에 둔다. 이미 있으면 건드리지 않는다.
+    const enc = new TextEncoder();
+    for (const rel of empties) {
+      let d = root;
+      for (const n of [...saveDir, ...rel.split("/").slice(0, -1)]) d = await d.getDirectoryHandle(n, { create: true });
+      const base = rel.split("/").pop();
+      try { await d.getFileHandle(base); } catch (e) { await d.getFileHandle(base, { create: true }); }
+    }
+    for (const old of oldNames || []) { try { await root.removeEntry(old); } catch (e) {} }
 
     const mh = await root.getFileHandle(markName, { create: true });
     const mah = await mh.createSyncAccessHandle();
@@ -329,7 +393,7 @@ self.onmessage = async (ev) => {
     mah.write(mt, { at: 0 });
     mah.flush();
     mah.close();
-    post({ type: "done", size: pos, count: central.length });
+    post({ type: "done", size: pos, count: files.length });
   } catch (err) {
     try { if (ah) ah.close(); } catch (e) {}
     const msg = err && err.name === "QuotaExceededError"
