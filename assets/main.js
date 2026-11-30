@@ -156,7 +156,7 @@ for (const k of [`log`, `info`, `warn`, `error`, `debug`]) {
 }
 const pzWatch = setInterval(() => {
   if (pzBuilt) { clearInterval(pzWatch); return; }
-  if (pzMountAt && Date.now() - pzMountAt > 15000) {
+  if (pzMountAt && Date.now() - pzMountAt > 8000) {
     clearInterval(pzWatch);
     console.warn(`engine start stalled; reloading`);
     sessionStorage.setItem(`pz-retry`, String(1 + Number(sessionStorage.getItem(`pz-retry`) || 0)));
