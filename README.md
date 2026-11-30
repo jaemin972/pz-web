@@ -1,0 +1,48 @@
+# 포켓몬 Z 웹 실행기
+
+스페인어 팬게임 「Pokémon Z」(Pokémon Essentials, RPG Maker XP)를 휴대폰·PC 브라우저에서 실행하는 페이지입니다.
+**이 저장소에는 게임 파일이 들어 있지 않습니다.** 원본 게임 zip과 한글패치 zip을 사용자가 직접 골라 넣으면,
+페이지가 두 파일을 합쳐 그 기기의 브라우저 저장소(OPFS)에 설치한 뒤 실행합니다. 파일은 어디로도 업로드되지 않습니다.
+
+## 사용법
+
+1. 휴대폰 Chrome(안드로이드) 또는 Safari(iOS 17 이상)로 이 페이지를 엽니다. 시크릿 모드에서는 동작하지 않습니다.
+2. 「원본 게임 zip」에 `POKEMON Z V2.13.zip`, 「한글패치 zip」에 한글패치 zip을 고르고 「설치」를 누릅니다(약 1GB 공간 필요, 몇 분).
+3. 「게임 시작」을 누릅니다. 처음에는 엔진(약 43MB)을 내려받고, 게임이 뜨기까지 1~2분 걸립니다.
+   - 시작 단계에서 엔진이 멈추면 페이지가 자동으로 다시 불러옵니다. 그때는 「게임 시작」을 한 번 더 누르세요.
+4. 이름 입력처럼 글자를 넣는 화면이 나오면 입력 창이 자동으로 뜹니다(왼쪽 위 「가」 버튼으로도 열 수 있습니다). 한글도 됩니다.
+
+조작: 화면 버튼(확인 / 취소 / A / X / 방향키 / » 빨리감기). 키보드는 방향키, Z·Enter = 확인, X·Esc = 취소, Shift = A.
+세이브는 이 브라우저의 사이트 데이터에 저장됩니다. 사이트 데이터를 지우면 세이브도 지워집니다.
+
+## 구성
+
+| 파일 | 내용 |
+|---|---|
+| `index.html`, `assets/main.js` | 설치·실행 화면. `main.js`의 앞부분은 아래 Nostalgist 기반 실행기 번들, 뒷부분이 이 페이지용 코드입니다. |
+| `assets/builder.js` | 원본 zip과 패치 zip을 읽어 압축 없는(store) `.mkxpz` 묶음을 OPFS에 만드는 워커 |
+| `assets/pz_fix.rb` | 엔진 시작 전에 실행하는 보정 스크립트(Preload). `main.js`에도 같은 내용이 들어 있습니다. |
+| `mkxp-z_libretro.js`, `.wasm` | mkxp-z libretro 코어 + RetroArch 웹 빌드 |
+| `coi-serviceworker.min.js` | GitHub Pages에서 SharedArrayBuffer를 쓰기 위한 cross-origin isolation 서비스 워커 |
+
+`pz_fix.rb`가 보정하는 것(libretro 판 엔진과 Windows 전용 코드의 차이):
+
+- Windows 환경 변수(`TEMP` 등)가 없어서 맵 로딩 중에 멈추는 문제
+- `Input.triggerex?` 등이 Windows 키코드(VK)를 SDL 스캔코드로 잘못 읽는 문제(예: Enter가 J로 인식됨)
+- `Input.gets`(글자 입력)가 늘 비어 있어 이름을 넣을 수 없는 문제. 페이지가 숫자패드 키로 유니코드 코드포인트를 보내 한글을 입력합니다.
+- 게임이 640×480 화면의 512×384 영역만 쓰고 Windows 창 크기로 잘라 보이던 방식을 웹에서 512×384 화면으로 맞춤
+
+## 출처와 라이선스
+
+- **mkxp-z** (GPL-2.0-or-later) — libretro 코어는 [mkxp-z pull request 255](https://github.com/mkxp-z/mkxp-z/pull/255)의 브라우저 빌드입니다.
+  `mkxp-z_libretro.js` / `.wasm`은 [white-axe.github.io/mkxp-z-libretro-emscripten](https://white-axe.github.io/mkxp-z-libretro-emscripten/)에 공개된 빌드(mkxp-z 2.4.2/5cd3203, RetroArch 1.22.2)를 그대로 사용했습니다.
+  소스: https://github.com/mkxp-z/mkxp-z/pull/255
+- **RetroArch** (GPL-3.0) — https://github.com/libretro/RetroArch
+- **Ruby** (Ruby License / BSD-2-Clause) — 코어에 포함된 Ruby 3.3
+- **Nostalgist.js** (MIT) — https://github.com/arianrhodsandlot/nostalgist . `assets/main.js` 앞부분 번들은 위 white-axe 페이지의 Nostalgist 실행기 번들(Dexie, spin.js, progressbar.js, virtual-gamepad 등 포함)을 바탕으로 했습니다.
+- **coi-serviceworker** (MIT) — https://github.com/gzuidhof/coi-serviceworker
+
+이 페이지용으로 새로 작성한 코드(`assets/builder.js`, `assets/pz_fix.rb`, `assets/main.js`의 뒷부분, `index.html`)는 GPL-3.0으로 배포합니다.
+
+「Pokémon Z」와 한글패치의 저작권은 각 제작자에게 있으며, 이 저장소에는 그 파일이 포함되어 있지 않습니다.
+Pokémon은 Nintendo / Creatures Inc. / GAME FREAK inc.의 상표입니다.

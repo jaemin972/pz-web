@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko" style="height: 100%">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#000000" />
+    <title>포켓몬 Z 웹</title>
+    <style>
+      .Gamepad-controller.is-active { box-shadow: 0 0 50px currentColor; }
+      #pz-ui {
+        position: fixed; inset: 0; z-index: 10; display: none;
+        background: #0d1117; color: #e6edf3; padding: 16px; box-sizing: border-box;
+        font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+        overflow-y: auto;
+      }
+      #pz-ui .card { width: 100%; max-width: 460px; margin: auto; }
+      #pz-ui h1 { font-size: 22px; margin: 0 0 4px; }
+      #pz-ui .sub { color: #8b949e; font-size: 13px; margin: 0 0 20px; line-height: 1.5; }
+      #pz-ui label { display: block; font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
+      #pz-ui .hint { color: #8b949e; font-size: 12px; font-weight: 400; margin-top: 2px; }
+      #pz-ui input[type=file] {
+        width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px;
+        border: 1px solid #30363d; background: #161b22; color: #e6edf3; font-size: 14px;
+      }
+      #pz-ui button {
+        width: 100%; margin-top: 20px; padding: 14px; border: 0; border-radius: 10px;
+        font-size: 17px; font-weight: 700; background: #e5534b; color: #fff; cursor: pointer;
+      }
+      #pz-ui button.ghost { background: transparent; color: #8b949e; font-size: 14px; font-weight: 500; margin-top: 8px; }
+      #pz-err { color: #ff7b72; font-size: 14px; margin-top: 12px; white-space: pre-wrap; }
+      #pz-track { height: 10px; border-radius: 5px; background: #30363d; overflow: hidden; margin: 16px 0 8px; }
+      #pz-bar { height: 100%; width: 0; background: #e5534b; transition: width .2s; }
+      #pz-btext { font-size: 14px; color: #8b949e; }
+      #pz-ui ul { padding-left: 18px; color: #8b949e; font-size: 13px; line-height: 1.6; }
+      #pz-kbd-btn {
+        display: none; position: fixed; top: 10px; left: 10px; z-index: 5; width: 44px; height: 44px;
+        border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff;
+        font: 700 18px system-ui, "Apple SD Gothic Neo", sans-serif; cursor: pointer;
+      }
+      #pz-fs-btn {
+        display: none; position: fixed; top: 10px; left: 62px; z-index: 5; width: 44px; height: 44px;
+        border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff;
+        font: 700 18px system-ui, sans-serif; cursor: pointer;
+      }
+      #pz-kbd-busy {
+        display: none; position: fixed; top: 14px; left: 116px; z-index: 5; padding: 8px 12px; border-radius: 8px;
+        background: rgba(0,0,0,.7); color: #fff; font: 14px system-ui, sans-serif;
+      }
+      #pz-kbd {
+        display: none; position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.6);
+        align-items: flex-start; justify-content: center; padding: 40px 16px; box-sizing: border-box;
+      }
+      #pz-kbd .kbd-card {
+        width: 100%; max-width: 380px; background: #161b22; color: #e6edf3; border-radius: 12px; padding: 16px;
+        font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      }
+      #pz-kbd .kbd-title { font-size: 17px; font-weight: 700; }
+      #pz-kbd .kbd-hint { font-size: 13px; color: #8b949e; margin: 6px 0 12px; line-height: 1.5; }
+      #pz-kbd input {
+        width: 100%; box-sizing: border-box; padding: 12px; font-size: 18px; border-radius: 8px;
+        border: 1px solid #30363d; background: #0d1117; color: #e6edf3;
+      }
+      #pz-kbd .kbd-row { display: flex; gap: 8px; margin-top: 12px; }
+      #pz-kbd .kbd-row button {
+        flex: 1; padding: 12px; border: 0; border-radius: 8px; font-size: 16px; font-weight: 700;
+        background: #e5534b; color: #fff;
+      }
+      #pz-kbd .kbd-row button.ghost { background: #30363d; color: #e6edf3; }
+      #pz-fatal {
+        display: none; position: fixed; inset: 0; z-index: 20; padding: 24px; background: #0d1117;
+        color: #ff7b72; font: 16px/1.6 system-ui, sans-serif;
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/main.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/main.css">
+  </head>
+  <body style="height: 100%; overflow: hidden; font-family: Roboto; color: #fff; background-color: #000;">
+    <script src="./coi-serviceworker.min.js"></script>
+    <script>
+      if (navigator.serviceWorker && navigator.serviceWorker.controller !== null) {
+        setInterval(() => { navigator.serviceWorker.controller.postMessage({ type: "heartbeat" }); }, 5000);
+      }
+    </script>
+    <div id="spinner-target" style="position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center;">
+      <div id="progressbar-target" style="display: none; width: 70px; height: 70px"></div>
+      <p id="user-activation-prompt" style="display: none; font-size: 100px">▶</p>
+    </div>
+    <canvas id="nostalgist-canvas" style="position: fixed; left: 0; top: 0; width: 100%; height: 100%"></canvas>
+    <div id="gamepad-target"></div>
+
+    <div id="pz-ui">
+      <div class="card">
+        <div id="pz-setup" style="display:none">
+          <h1>포켓몬 Z 웹 실행기</h1>
+          <p class="sub">처음 한 번만 설치하면 됩니다. 게임 파일은 이 기기의 브라우저 저장소에만 들어가고, 어디로도 올라가지 않습니다. 약 1GB의 여유 공간이 필요합니다.</p>
+          <label>1. 원본 게임 zip
+            <div class="hint">예: POKEMON Z V2.13.zip</div>
+          </label>
+          <input id="pz-game" type="file" accept=".zip,application/zip,application/x-zip-compressed" />
+          <label>2. 한글패치 zip (선택)
+            <div class="hint">예: pokemon-z-kr-patch-v6_1-galmuri.zip — 여러 개를 고르면 고른 순서대로 덮어씁니다.</div>
+          </label>
+          <input id="pz-patch" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed" />
+          <button id="pz-install">설치</button>
+          <div id="pz-err"></div>
+        </div>
+        <div id="pz-building" style="display:none">
+          <h1>설치 중</h1>
+          <p class="sub">화면을 끄거나 다른 앱으로 넘어가지 마세요. 몇 분 걸립니다.</p>
+          <div id="pz-track"><div id="pz-bar"></div></div>
+          <div id="pz-btext">준비 중…</div>
+        </div>
+        <div id="pz-ready" style="display:none">
+          <h1>포켓몬 Z</h1>
+          <p class="sub">설치되어 있습니다. 저장 데이터는 이 브라우저에 남습니다. 브라우저의 사이트 데이터를 지우면 함께 지워집니다.</p>
+          <ul>
+            <li>가로 화면을 권장합니다. 화면 버튼: 확인 / 취소 / A / X / 방향키</li>
+            <li>키보드: 방향키, Z = 확인, X = 취소, Shift = A</li>
+            <li>처음 시작할 때 엔진(약 43MB)을 내려받습니다.</li>
+          </ul>
+          <div id="pz-note" style="display:none; color:#e3b341; font-size:14px; margin-top:12px;"></div>
+          <button id="pz-start">게임 시작</button>
+          <button id="pz-reinstall" class="ghost">게임 파일 다시 설치</button>
+        </div>
+      </div>
+    </div>
+    <button id="pz-kbd-btn" title="글자 입력">가</button>
+    <button id="pz-fs-btn" title="전체 화면">⛶</button>
+    <div id="pz-kbd-busy">글자 보내는 중…</div>
+    <div id="pz-kbd">
+      <div class="kbd-card">
+        <div class="kbd-title">글자 입력</div>
+        <div id="pz-kbd-auto" class="kbd-hint" style="display:none;color:#e3b341">게임이 글자 입력을 기다리고 있습니다.</div>
+        <div class="kbd-hint">입력란의 글자를 지우고 새로 넣은 뒤 확정(Enter)까지 보냅니다. 비워 두고 취소하면 게임이 이름을 정해 줍니다.</div>
+        <input id="pz-kbd-input" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <div class="kbd-row"><button id="pz-kbd-cancel" class="ghost">취소</button><button id="pz-kbd-send">입력</button></div>
+      </div>
+    </div>
+    <div id="pz-fatal"></div>
+  </body>
+</html>
