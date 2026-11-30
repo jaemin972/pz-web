@@ -56,6 +56,18 @@ const PZ = {
   },
 };
 window.addEventListener(`pageshow`, (e) => { e.persisted && location.reload(); });
+// 브라우저는 사용자가 누르기 전 만든 소리(AudioContext)를 멈춰 둔다. 엔진이 만든 것을 기억했다가 첫 터치/키 입력에 켠다.
+{
+  const ctxs = [];
+  for (const k of [`AudioContext`, `webkitAudioContext`]) {
+    const Orig = window[k];
+    if (!Orig) continue;
+    window[k] = class extends Orig { constructor(...a) { super(...a); ctxs.push(this); } };
+  }
+  const resume = () => { for (const c of ctxs) if (c.state === `suspended`) c.resume().catch(() => {}); };
+  for (const t of [`pointerdown`, `touchend`, `keydown`, `click`]) document.addEventListener(t, resume, { capture: true });
+  window.pzResumeAudio = resume;
+}
 if (!window.isSecureContext) PZ.fail(`이 페이지는 HTTPS 주소에서만 동작합니다.`);
 if (!window.crossOriginIsolated) {
   if (!(`serviceWorker` in navigator)) PZ.fail(`이 브라우저(또는 시크릿 모드)는 서비스 워커를 지원하지 않습니다. 일반 모드의 Chrome이나 Safari로 열어 주세요.`);
@@ -131,9 +143,15 @@ await new Promise(async (resolve) => {
   PZ.$(`pz-install`).onclick = async () => { if (await pzBuild()) pzShow(`pz-ready`); };
   PZ.$(`pz-reinstall`).onclick = () => pzShow(`pz-setup`);
   const retries = Number(sessionStorage.getItem(`pz-retry`) || 0);
+  // 엔진 시작이 멈춰 자동으로 다시 불러온 경우에는 다시 누르게 하지 않고 바로 이어서 시작한다(최대 5번).
+  if (retries > 0 && retries < 6 && sessionStorage.getItem(`pz-autostart`) === `1` && (await pzInstalled())) {
+    sessionStorage.removeItem(`pz-autostart`);
+    resolve();
+    return;
+  }
   if (retries > 0) {
     PZ.$(`pz-note`).textContent = retries < 6
-      ? `엔진 시작이 멈춰서 페이지를 다시 불러왔습니다. 「게임 시작」을 한 번 더 눌러 주세요.`
+      ? `엔진 시작이 여러 번 멈췄습니다. 「게임 시작」을 다시 눌러 주세요.`
       : `엔진이 계속 시작되지 않습니다. 브라우저를 완전히 닫았다가 다시 열어 보세요.`;
     PZ.$(`pz-note`).style.display = `block`;
   }
@@ -160,6 +178,7 @@ const pzWatch = setInterval(() => {
     clearInterval(pzWatch);
     console.warn(`engine start stalled; reloading`);
     sessionStorage.setItem(`pz-retry`, String(1 + Number(sessionStorage.getItem(`pz-retry`) || 0)));
+    sessionStorage.setItem(`pz-autostart`, `1`);
     location.reload();
   }
 }, 1000);
