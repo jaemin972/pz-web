@@ -2,6 +2,7 @@
 // game zip and the Korean patch zip. Runs in a worker so it can use
 // FileSystemSyncAccessHandle and never holds the whole game in memory.
 "use strict";
+importScripts("./fflate.min.js");
 
 const CP437_HIGH =
   "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
@@ -164,7 +165,11 @@ self.onmessage = async (ev) => {
       patchCount += pe.filter((e) => e.name.startsWith(root) && !e.name.endsWith("/")).length;
     }
 
-    const list = [...merged.values()].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    // 원본 zip 안의 저장 순서(로컬 헤더 위치)대로 처리해야 큰 덩어리로 순서대로 읽을 수 있다.
+    const list = [...merged.values()];
+    const fileOrder = new Map([[game, 0]]);
+    patches.forEach((p, i) => fileOrder.set(p, i + 1));
+    list.sort((a, b) => (fileOrder.get(a.e.file) - fileOrder.get(b.e.file)) || (a.e.loff - b.e.loff));
     let total = 0;
     for (const { e } of list) total += e.usize;
     post({ type: "status", text: `파일 ${list.length}개 (원본 ${gameCount}, 패치 ${patchCount}) 합치는 중…` });
@@ -174,59 +179,101 @@ self.onmessage = async (ev) => {
     const fh = await root.getFileHandle(outName, { create: true });
     ah = await fh.createSyncAccessHandle();
     ah.truncate(0);
-    let pos = 0;
-    const write = (u8) => {
+
+    // ---- 출력: 8MB씩 모아서 쓴다 ----
+    let pos = 0;          // 출력 파일에서의 논리적 위치(버퍼 포함)
+    let flushed = 0;      // 실제로 디스크에 쓴 바이트
+    const OUT = 8 << 20;
+    let obuf = new Uint8Array(OUT);
+    let olen = 0;
+    const flushOut = () => {
       let off = 0;
-      while (off < u8.length) {
-        const n = ah.write(off === 0 ? u8 : u8.subarray(off), { at: pos });
+      while (off < olen) {
+        const n = ah.write(obuf.subarray(off, olen), { at: flushed });
         if (n <= 0) throw new Error("저장 공간에 쓰지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.");
-        pos += n;
+        flushed += n;
         off += n;
       }
+      olen = 0;
     };
+    const write = (u8) => {
+      if (u8.length >= OUT) {
+        flushOut();
+        let off = 0;
+        while (off < u8.length) {
+          const n = ah.write(u8.subarray(off), { at: flushed });
+          if (n <= 0) throw new Error("저장 공간에 쓰지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.");
+          flushed += n;
+          off += n;
+        }
+      } else {
+        if (olen + u8.length > OUT) flushOut();
+        obuf.set(u8, olen);
+        olen += u8.length;
+      }
+      pos += u8.length;
+    };
+
+    // ---- 입력: 16MB 창으로 순서대로 읽는다 ----
+    const WIN = 16 << 20;
+    let wFile = null, wStart = 0, wBuf = new Uint8Array(0);
+    const ensure = async (file, start, end) => {
+      if (wFile === file && start >= wStart && end <= wStart + wBuf.length) return;
+      const len = Math.min(file.size - start, Math.max(WIN, end - start));
+      wBuf = new Uint8Array(await file.slice(start, start + len).arrayBuffer());
+      wFile = file;
+      wStart = start;
+      if (end > wStart + wBuf.length) throw new Error(`${file.name}: zip 데이터가 잘려 있습니다.`);
+    };
+    const view = (start, end) => wBuf.subarray(start - wStart, end - wStart);
+
     const enc = new TextEncoder();
     const central = [];
     let done = 0;
     let lastPost = 0;
-    const CHUNK = 4 << 20;
+    const hdr = new DataView(new ArrayBuffer(30));
+    const hdrU8 = new Uint8Array(hdr.buffer);
     for (const { rel, e } of list) {
-      const nameU8 = enc.encode(rel);
-      const hdrOff = pos;
-      const h = new DataView(new ArrayBuffer(30));
-      h.setUint32(0, 0x04034b50, true);
-      h.setUint16(4, 20, true);
-      h.setUint16(6, 0x0800, true);
-      h.setUint16(8, 0, true);
-      h.setUint16(10, 0, true);
-      h.setUint16(12, 0x21, true);
-      h.setUint32(14, e.crc, true);
-      h.setUint32(18, e.usize, true);
-      h.setUint32(22, e.usize, true);
-      h.setUint16(26, nameU8.length, true);
-      h.setUint16(28, 0, true);
-      write(new Uint8Array(h.buffer));
-      write(nameU8);
-
-      const lh = await readBytes(e.file, e.loff, 30);
-      const lv = new DataView(lh.buffer);
+      await ensure(e.file, e.loff, e.loff + 30);
+      const lh = view(e.loff, e.loff + 30);
+      const lv = new DataView(lh.buffer, lh.byteOffset, 30);
       if (lv.getUint32(0, true) !== 0x04034b50) throw new Error(`${rel}: zip 데이터가 손상되었습니다.`);
       const start = e.loff + 30 + lv.getUint16(26, true) + lv.getUint16(28, true);
+
+      const nameU8 = enc.encode(rel);
+      const hdrOff = pos;
+      hdr.setUint32(0, 0x04034b50, true);
+      hdr.setUint16(4, 20, true);
+      hdr.setUint16(6, 0x0800, true);
+      hdr.setUint16(8, 0, true);
+      hdr.setUint16(10, 0, true);
+      hdr.setUint16(12, 0x21, true);
+      hdr.setUint32(14, e.crc, true);
+      hdr.setUint32(18, e.usize, true);
+      hdr.setUint32(22, e.usize, true);
+      hdr.setUint16(26, nameU8.length, true);
+      hdr.setUint16(28, 0, true);
+      write(hdrU8);
+      write(nameU8);
+
       let written = 0;
       if (e.method === 0) {
-        for (let off = 0; off < e.csize; off += CHUNK) {
-          const u8 = await readBytes(e.file, start + off, Math.min(CHUNK, e.csize - off));
+        // 저장(무압축) 항목은 창 단위로 그대로 복사한다.
+        let off = start;
+        const end = start + e.csize;
+        while (off < end) {
+          const piece = Math.min(end - off, WIN);
+          await ensure(e.file, off, off + piece);
+          const u8 = view(off, off + piece);
           write(u8);
           written += u8.length;
+          off += piece;
         }
       } else if (e.method === 8) {
-        const rs = e.file.slice(start, start + e.csize).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        const reader = rs.getReader();
-        for (;;) {
-          const { done: d, value } = await reader.read();
-          if (d) break;
-          write(value);
-          written += value.length;
-        }
+        await ensure(e.file, start, start + e.csize);
+        const out = fflate.inflateSync(view(start, start + e.csize), { out: new Uint8Array(e.usize) });
+        write(out);
+        written = out.length;
       } else {
         throw new Error(`${rel}: 지원하지 않는 압축 방식(${e.method})입니다.`);
       }
@@ -266,10 +313,14 @@ self.onmessage = async (ev) => {
     eo.setUint32(12, cdSize, true);
     eo.setUint32(16, cdStart, true);
     write(new Uint8Array(eo.buffer));
+    flushOut();
+    if (flushed !== pos) throw new Error("저장 크기가 맞지 않습니다.");
     ah.truncate(pos);
     ah.flush();
     ah.close();
     ah = null;
+    obuf = null;
+    wBuf = null;
 
     const mh = await root.getFileHandle(markName, { create: true });
     const mah = await mh.createSyncAccessHandle();

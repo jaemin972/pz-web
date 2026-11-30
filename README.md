@@ -7,7 +7,7 @@
 ## 사용법
 
 1. 휴대폰 Chrome(안드로이드) 또는 Safari(iOS 17 이상)로 이 페이지를 엽니다. 시크릿 모드에서는 동작하지 않습니다.
-2. 「원본 게임 zip」에 `POKEMON Z V2.13.zip`, 「한글패치 zip」에 한글패치 zip을 고르고 「설치」를 누릅니다(약 1GB 공간 필요, 몇 분).
+2. zip 두 개는 먼저 휴대폰에 내려받아 두세요(파일 선택 창에서 구글 드라이브의 파일을 바로 고르면 매우 느립니다). 「원본 게임 zip」에 `POKEMON Z V2.13.zip`, 「한글패치 zip」에 한글패치 zip을 고르고 「설치」를 누릅니다(약 1GB 공간 필요, 몇 분).
 3. 「게임 시작」을 누릅니다. 처음에는 엔진(약 43MB)을 내려받고, 게임이 뜨기까지 1~2분 걸립니다.
    - 시작 단계에서 엔진이 멈추면 페이지가 자동으로 다시 불러옵니다. 그때는 「게임 시작」을 한 번 더 누르세요.
 4. 이름 입력처럼 글자를 넣는 화면이 나오면 입력 창이 자동으로 뜹니다(왼쪽 위 「가」 버튼으로도 열 수 있습니다). 한글도 됩니다.
@@ -20,7 +20,7 @@
 | 파일 | 내용 |
 |---|---|
 | `index.html`, `assets/main.js` | 설치·실행 화면. `main.js`의 앞부분은 아래 Nostalgist 기반 실행기 번들, 뒷부분이 이 페이지용 코드입니다. |
-| `assets/builder.js` | 원본 zip과 패치 zip을 읽어 압축 없는(store) `.mkxpz` 묶음을 OPFS에 만드는 워커 |
+| `assets/builder.js` | 원본 zip과 패치 zip을 16MB씩 순서대로 읽어 압축 없는(store) `.mkxpz` 묶음을 OPFS에 만드는 워커 |
 | `assets/pz_fix.rb` | 엔진 시작 전에 실행하는 보정 스크립트(Preload). `main.js`에도 같은 내용이 들어 있습니다. |
 | `mkxp-z_libretro.js`, `.wasm` | mkxp-z libretro 코어 + RetroArch 웹 빌드 |
 | `coi-serviceworker.min.js` | GitHub Pages에서 SharedArrayBuffer를 쓰기 위한 cross-origin isolation 서비스 워커 |
@@ -41,6 +41,7 @@
 - **Ruby** (Ruby License / BSD-2-Clause) — 코어에 포함된 Ruby 3.3
 - **Nostalgist.js** (MIT) — https://github.com/arianrhodsandlot/nostalgist . `assets/main.js` 앞부분 번들은 위 white-axe 페이지의 Nostalgist 실행기 번들(Dexie, spin.js, progressbar.js, virtual-gamepad 등 포함)을 바탕으로 했습니다.
 - **coi-serviceworker** (MIT) — https://github.com/gzuidhof/coi-serviceworker
+- **fflate** (MIT) — https://github.com/101arrowz/fflate (`assets/fflate.min.js`, 설치 때 zip 압축 해제)
 
 이 페이지용으로 새로 작성한 코드(`assets/builder.js`, `assets/pz_fix.rb`, `assets/main.js`의 뒷부분, `index.html`)는 GPL-3.0으로 배포합니다.
 
