@@ -86,7 +86,27 @@ var Bn = await (async () => {
 })();
 try { navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
-var Vn=async(e,t,n)=>{Ln+=e,Rn();let p=0;const r=await fetch(n).then(O({onProgress:t=>{In+=t.transferred-p,p=t.transferred,Rn(),Pn!==null&&(Mn.stop(),Pn.style.display=`initial`)}}));if(!r.ok)throw new Error(`엔진 파일을 받지 못했습니다 (${r.status})`);return await r.blob()};
+// 엔진 파일은 Cache Storage에 보관해 처음 한 번만 내려받는다(GitHub Pages의 HTTP 캐시는 10분뿐이다).
+const PZ_ENGINE_CACHE = `pz-engine-v1`;
+const pzStatus = (t) => { const el = document.getElementById(`pz-status`); if (el) { el.textContent = t; el.style.display = t ? `block` : `none`; } };
+let pzDlDone = 0, pzDlTotal = 0;
+var Vn = async (e, t, n) => {
+  Ln += e; Rn(); pzDlTotal += e;
+  const key = n + `?h=` + t;
+  let c = null;
+  try { c = await caches.open(PZ_ENGINE_CACHE); const hit = await c.match(key); if (hit) { const b = await hit.blob(); if (b.size === e) { In += e; pzDlDone += e; Rn(); return b; } } } catch (err) { console.warn(err); }
+  let p = 0;
+  const r = await fetch(n).then(O({ onProgress: (ev) => {
+    In += ev.transferred - p; pzDlDone += ev.transferred - p; p = ev.transferred; Rn();
+    pzStatus(`엔진 내려받는 중… ${(pzDlDone / 1048576).toFixed(0)} / ${(pzDlTotal / 1048576).toFixed(0)}MB (처음 한 번만)`);
+    Pn !== null && (Mn.stop(), Pn.style.display = `initial`);
+  } }));
+  if (!r.ok) throw new Error(`엔진 파일을 받지 못했습니다 (${r.status})`);
+  const blob = await r.blob();
+  if (c) { try { await c.put(key, new Response(blob, { headers: { "Content-Type": r.headers.get(`Content-Type`) || `application/octet-stream` } })); } catch (err) { console.warn(`engine cache put failed`, err); } }
+  return blob;
+};
+try { caches.keys().then((ks) => ks.filter((k) => k.startsWith(`pz-engine-`) && k !== PZ_ENGINE_CACHE).forEach((k) => caches.delete(k))); } catch (e) {}
 
 // Download the engine in the background while the user sets things up.
 const pzCore = Promise.all([Vn(xn, wn, vn), Vn(Sn, X, yn)]);
@@ -160,7 +180,9 @@ await new Promise(async (resolve) => {
 PZ.ui.style.display = `none`;
 Nn !== null && Mn.spin(Nn);
 
+pzStatus(`엔진 준비 중…`);
 var [Hn, Un] = await pzCore;
+pzStatus(`게임 불러오는 중…`);
 let pzMountAt = 0, pzBuilt = false;
 for (const k of [`log`, `info`, `warn`, `error`, `debug`]) {
   const orig = console[k].bind(console);
@@ -168,6 +190,7 @@ for (const k of [`log`, `info`, `warn`, `error`, `debug`]) {
     const t = String(a[0]);
     if (!pzMountAt && t.includes(`[OPFS] Mount`)) pzMountAt = Date.now();
     if (!pzBuilt && t.includes(`=== Build`)) { pzBuilt = true; sessionStorage.removeItem(`pz-retry`); }
+    if (t.includes(`ruby 3.`)) setTimeout(() => pzStatus(``), 0);
     if (t.includes(`[pz] text-input-start`) && window.pzOpenKbd) setTimeout(() => window.pzOpenKbd(true), 0);
     orig(...a);
   };
