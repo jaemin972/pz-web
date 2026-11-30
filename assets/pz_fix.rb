@@ -158,3 +158,18 @@ begin
   Graphics.resize_screen(512, 384)
 rescue StandardError
 end
+
+# 6) 게임이 파일을 다 쓰면(세이브 등) 웹 페이지에 알려 브라우저 저장소에 바로 백업하게 한다.
+class << File
+  unless method_defined?(:pz_orig_open)
+    alias_method :pz_orig_open, :open
+    def open(*a, **k, &b)
+      m = a[1] || k[:mode]
+      w = (m.is_a?(String) && m =~ /[wa+]/) || (m.is_a?(Integer) && (m & (File::WRONLY | File::RDWR)) != 0)
+      return pz_orig_open(*a, **k, &b) unless b && w
+      r = pz_orig_open(*a, **k, &b)
+      puts "[pz] file-written"
+      r
+    end
+  end
+end
