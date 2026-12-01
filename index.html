@@ -120,6 +120,24 @@
           <div id="pz-track"><div id="pz-bar"></div></div>
           <div id="pz-btext">준비 중…</div>
         </div>
+        <div id="pz-joi" style="display:none">
+          <h1>JoiPlay용 게임 zip</h1>
+          <p class="sub">원본 게임에 한글패치를 덮어쓴 게임 폴더를 zip 하나로 내려받습니다. 압축을 풀어 JoiPlay에 추가하면 됩니다. 약 0.9GB의 여유 공간이 필요합니다.</p>
+          <label>1. 원본 게임 zip<div class="hint">예: POKEMON Z V2.13.zip</div></label>
+          <input id="pz-joi-game" type="file" accept=".zip,application/zip,application/x-zip-compressed" />
+          <label>2. 한글패치 zip<div class="hint">예: pokemon-z-kr-patch-v6_1-galmuri.zip</div></label>
+          <input id="pz-joi-patch" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed" />
+          <label style="font-weight:400; display:flex; gap:8px; align-items:center; margin-top:14px;"><input id="pz-joi-saves" type="checkbox" checked style="width:auto" /> 웹에서 하던 세이브도 넣기</label>
+          <button id="pz-joi-make">zip 만들어 내려받기</button>
+          <div id="pz-joi-status" style="margin-top:12px; font-size:14px; color:#8b949e; white-space:pre-wrap;"></div>
+          <div id="pz-joi-err" style="margin-top:8px; font-size:14px; color:#ff7b72; white-space:pre-wrap;"></div>
+          <ul id="pz-joi-how" style="display:none">
+            <li>내려받은 <b>PokemonZ-KR-JoiPlay.zip</b>을 파일 앱에서 압축 풉니다(「Pokemon Z KR」 폴더가 생깁니다).</li>
+            <li>JoiPlay에서 + → 그 폴더의 <b>Game.exe</b>를 고릅니다.</li>
+            <li>다 되면 내려받은 zip은 지워도 됩니다.</li>
+          </ul>
+          <button id="pz-joi-back" class="ghost">돌아가기</button>
+        </div>
         <div id="pz-ready" style="display:none">
           <h1>포켓몬 Z</h1>
           <p class="sub">설치되어 있습니다. 저장 데이터는 이 브라우저에 남습니다. 브라우저의 사이트 데이터를 지우면 함께 지워집니다.</p>
@@ -137,6 +155,7 @@
           </div>
           <input id="pz-import-file" type="file" accept=".pzsave,application/json" style="display:none" />
           <p class="sub" style="margin:10px 0 0; font-size:12px;">홈 화면에 추가해서 실행하면 세이브가 지워질 위험이 줄어듭니다(Chrome 메뉴 ⋮ → 홈 화면에 추가). 가끔 「세이브 내보내기」로 파일을 받아 두세요.</p>
+          <button id="pz-joi-open" class="ghost" style="background:#21262d; color:#e6edf3; margin-top:12px;">JoiPlay용 게임 zip 만들기</button>
           <button id="pz-reinstall" class="ghost">게임 파일 다시 설치</button>
         </div>
       </div>

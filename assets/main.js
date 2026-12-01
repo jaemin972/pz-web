@@ -123,7 +123,7 @@ async function pzInstalled() {
 }
 
 function pzShow(id) {
-  for (const s of [`pz-setup`, `pz-ready`, `pz-building`]) PZ.$(s).style.display = s === id ? `block` : `none`;
+  for (const s of [`pz-setup`, `pz-ready`, `pz-building`, `pz-joi`]) PZ.$(s).style.display = s === id ? `block` : `none`;
   PZ.ui.style.display = `flex`;
 }
 
@@ -229,6 +229,101 @@ async function pzImportSaves(file) {
   alert(ok ? `세이브를 가져왔습니다.` : `세이브를 쓰지 못했습니다.`);
   pzShowSaveInfo();
 }
+// ---- JoiPlay용 zip: 원본·패치 zip의 데이터를 다시 압축하지 않고 그대로 이어 붙여 새 zip(Blob)을 만든다 ----
+const PZ_CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const pzCrc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = PZ_CRC_T[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+async function pzMakeJoiplay() {
+  const game = PZ.$(`pz-joi-game`).files[0];
+  const patches = [...PZ.$(`pz-joi-patch`).files];
+  const st = PZ.$(`pz-joi-status`), er = PZ.$(`pz-joi-err`), btn = PZ.$(`pz-joi-make`);
+  er.textContent = ``;
+  if (!game) { er.textContent = `원본 게임 zip을 골라 주세요.`; return; }
+  if (!patches.length && !confirm(`한글패치 zip을 고르지 않았습니다. 패치 없이 만들까요?`)) return;
+  btn.disabled = true;
+  try {
+    const w = new Worker(new URL(`./builder.js`, import.meta.url));
+    const entries = await new Promise((resolve, reject) => {
+      w.onmessage = (ev) => {
+        const m = ev.data;
+        if (m.type === `status`) st.textContent = m.text;
+        else if (m.type === `progress`) st.textContent = `zip 살펴보는 중… ${m.done} / ${m.total}`;
+        else if (m.type === `scanned`) resolve(m.entries);
+        else if (m.type === `error`) reject(new Error(m.text));
+      };
+      w.onerror = (e) => reject(new Error(e.message || `오류`));
+      w.postMessage({ type: `joiscan`, game, patches });
+    });
+    w.terminate();
+    st.textContent = `zip 묶는 중…`;
+    // 웹 세이브
+    const saves = [];
+    if (PZ.$(`pz-joi-saves`).checked) {
+      const walk = async (dir, rel) => {
+        for await (const [n, h] of dir.entries()) {
+          const r = rel ? rel + `/` + n : n;
+          if (h.kind === `directory`) await walk(h, r);
+          else { const f = await h.getFile(); saves.push({ rel: r, data: new Uint8Array(await f.arrayBuffer()) }); }
+        }
+      };
+      try { await walk(await pzSaveDirHandle(false), ``); } catch (e) {}
+    }
+    const saveSet = new Set(saves.filter((x) => x.data.length > 0).map((x) => x.rel.toLowerCase()));
+    const files = [game, ...patches];
+    const enc = new TextEncoder();
+    const ROOT = `Pokemon Z KR/`;
+    const parts = [], central = [];
+    let off = 0;
+    const add = (name, method, crc, csize, usize, data) => {
+      const n = enc.encode(ROOT + name);
+      const hb = new Uint8Array(30 + n.length), h = new DataView(hb.buffer);
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, method, true);
+      h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, csize, true); h.setUint32(22, usize, true);
+      h.setUint16(26, n.length, true); h.setUint16(28, 0, true); hb.set(n, 30);
+      parts.push(hb); if (csize > 0) parts.push(data);
+      central.push({ n, method, crc, csize, usize, off });
+      off += hb.length + csize;
+    };
+    const seen = new Set();
+    for (const e of entries) {
+      const low = e.rel.toLowerCase();
+      if (saveSet.has(low)) continue;
+      seen.add(low);
+      add(e.rel, e.method, e.crc, e.csize, e.usize, files[e.fi].slice(e.start, e.start + e.csize));
+    }
+    for (const x of saves) {
+      const low = x.rel.toLowerCase();
+      if (x.data.length === 0 && seen.has(low)) continue;
+      add(x.rel, 0, pzCrc32(x.data), x.data.length, x.data.length, x.data);
+    }
+    let cdLen = 22;
+    for (const c of central) cdLen += 46 + c.n.length;
+    const cd = new Uint8Array(cdLen), cv = new DataView(cd.buffer);
+    let p = 0;
+    for (const c of central) {
+      cv.setUint32(p, 0x02014b50, true); cv.setUint16(p + 4, 20, true); cv.setUint16(p + 6, 20, true); cv.setUint16(p + 8, 0x0800, true);
+      cv.setUint16(p + 10, c.method, true); cv.setUint16(p + 12, 0, true); cv.setUint16(p + 14, 0x21, true); cv.setUint32(p + 16, c.crc, true);
+      cv.setUint32(p + 20, c.csize, true); cv.setUint32(p + 24, c.usize, true); cv.setUint16(p + 28, c.n.length, true);
+      cv.setUint32(p + 42, c.off, true); cd.set(c.n, p + 46); p += 46 + c.n.length;
+    }
+    cv.setUint32(p, 0x06054b50, true); cv.setUint16(p + 8, central.length, true); cv.setUint16(p + 10, central.length, true);
+    cv.setUint32(p + 12, cdLen - 22, true); cv.setUint32(p + 16, off, true);
+    parts.push(cd);
+    if (off + cdLen > 0xffffffff || central.length > 0xffff) throw new Error(`zip이 너무 큽니다.`);
+    const blob = new Blob(parts, { type: `application/zip` });
+    const a = document.createElement(`a`);
+    a.href = URL.createObjectURL(blob);
+    a.download = `PokemonZ-KR-JoiPlay.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    st.textContent = `내려받기를 시작했습니다: PokemonZ-KR-JoiPlay.zip (${(blob.size / 1048576).toFixed(0)}MB, 파일 ${central.length}개${saves.length ? `, 세이브 포함` : ``})\n내려받기가 끝날 때까지 이 페이지를 닫지 마세요.`;
+    PZ.$(`pz-joi-how`).style.display = `block`;
+  } catch (e) {
+    er.textContent = String((e && e.message) || e);
+    st.textContent = ``;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 const pzAskPersist = () => { try { navigator.storage.persist && navigator.storage.persist().then(() => pzShowSaveInfo()); } catch (e) {} };
 
 // ---- setup / ready screen ----
@@ -236,6 +331,9 @@ Mn.stop();
 await new Promise(async (resolve) => {
   PZ.$(`pz-start`).onclick = () => { pzAskPersist(); resolve(); };
   PZ.$(`pz-export`).onclick = () => pzExportSaves();
+  PZ.$(`pz-joi-open`).onclick = () => pzShow(`pz-joi`);
+  PZ.$(`pz-joi-back`).onclick = () => pzShow(`pz-ready`);
+  PZ.$(`pz-joi-make`).onclick = () => pzMakeJoiplay();
   PZ.$(`pz-import`).onclick = () => PZ.$(`pz-import-file`).click();
   PZ.$(`pz-import-file`).onchange = (e) => { const f = e.target.files[0]; e.target.value = ``; if (f) pzImportSaves(f); };
   PZ.$(`pz-install`).onclick = async () => { pzAskPersist(); if (await pzBuild()) { pzShow(`pz-ready`); pzShowSaveInfo(); } };

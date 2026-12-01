@@ -171,7 +171,72 @@ async function writeFiles(files) {
   }
 }
 
+// JoiPlay용: 원본과 패치를 합친 목록과 각 항목 데이터의 위치만 찾는다(데이터는 다시 압축하지 않고 그대로 이어 붙인다).
+function skipJoi(rel) {
+  const low = rel.toLowerCase();
+  const base = low.slice(low.lastIndexOf("/") + 1);
+  if (base === "desktop.ini" || base === "thumbs.db" || base === ".ds_store") return true;
+  if (low.startsWith("번역표/") || low.startsWith("__macosx/")) return true;
+  if (low === "mod.json" || low === "manifest.json") return true;
+  return false;
+}
+async function scanForJoiplay(game, patches, post) {
+  post({ type: "status", text: "zip 목록 읽는 중…" });
+  const gameEntries = await listZip(game);
+  const gameRoot = findRoot(gameEntries, /^(.*?)game\.ini$/i);
+  if (gameRoot === null) throw new Error("원본 게임 zip에서 Game.ini를 찾지 못했습니다. POKEMON Z zip이 맞는지 확인해 주세요.");
+  const merged = new Map();
+  const addAll = (entries, root, fi) => {
+    for (const e of entries) {
+      if (!e.name.startsWith(root) || e.name.endsWith("/")) continue;
+      const rel = e.name.slice(root.length);
+      if (rel === "" || skipJoi(rel)) continue;
+      merged.set(rel.toLowerCase(), { rel, e, fi });
+    }
+  };
+  addAll(gameEntries, gameRoot, 0);
+  for (let i = 0; i < patches.length; i++) {
+    const pe = await listZip(patches[i]);
+    let root = findRoot(pe, /^(.*?)data\/scripts\.rxdata$/i);
+    if (root === null) root = findRoot(pe, /^(.*?)(?:fonts|graphics|data|audio)\/[^/]+/i);
+    if (root === null) throw new Error(`${patches[i].name}: 패치 파일 구조(Data/Fonts/Graphics/Audio)를 찾지 못했습니다.`);
+    addAll(pe, root, i + 1);
+  }
+  const list = [...merged.values()].sort((a, b) => (a.fi - b.fi) || (a.e.loff - b.e.loff));
+  // 각 항목의 로컬 헤더를 큰 덩어리로 순서대로 읽어 데이터 시작 위치를 구한다.
+  const WIN = 16 << 20;
+  let wFile = null, wStart = 0, wBuf = new Uint8Array(0);
+  const files = [game, ...patches];
+  const out = [];
+  let lastPost = 0;
+  for (let k = 0; k < list.length; k++) {
+    const { rel, e, fi } = list[k];
+    const f = files[fi];
+    if (!(wFile === f && e.loff >= wStart && e.loff + 30 <= wStart + wBuf.length)) {
+      const len = Math.min(f.size - e.loff, WIN);
+      wBuf = new Uint8Array(await f.slice(e.loff, e.loff + len).arrayBuffer());
+      wFile = f; wStart = e.loff;
+    }
+    const lv = new DataView(wBuf.buffer, e.loff - wStart, 30);
+    if (lv.getUint32(0, true) !== 0x04034b50) throw new Error(`${rel}: zip 데이터가 손상되었습니다.`);
+    const start = e.loff + 30 + lv.getUint16(26, true) + lv.getUint16(28, true);
+    out.push({ rel, fi, method: e.method, crc: e.crc >>> 0, csize: e.csize, usize: e.usize, start });
+    const now = Date.now();
+    if (now - lastPost > 250) { lastPost = now; post({ type: "progress", done: k, total: list.length }); }
+  }
+  return out;
+}
+
 self.onmessage = async (ev) => {
+  if (ev.data.type === "joiscan") {
+    try {
+      const entries = await scanForJoiplay(ev.data.game, ev.data.patches, (m) => self.postMessage(m));
+      self.postMessage({ type: "scanned", entries });
+    } catch (err) {
+      self.postMessage({ type: "error", text: String((err && err.message) || err) });
+    }
+    return;
+  }
   if (ev.data.type === "write") {
     try {
       await writeFiles(ev.data.files || []);
