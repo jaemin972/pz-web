@@ -156,11 +156,89 @@ async function pzBuild() {
   return ok;
 }
 
+// ---- 앱 안의 브라우저(WebView) 감지: 저장소가 지워질 수 있으니 Chrome/Safari로 열게 한다 ----
+{
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
+  const inApp = /; wv\)|KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|\bLine\/|DaumApps|everytimeApp|whale\/.*inapp/i.test(ua) || (ios && !/Safari\//.test(ua));
+  if (inApp) {
+    PZ.$(`pz-inapp`).style.display = `block`;
+    const b = PZ.$(`pz-open-chrome`);
+    if (android) {
+      b.onclick = () => { location.href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`; };
+    } else {
+      b.style.display = `none`;
+      PZ.$(`pz-inapp-how`).textContent = ios ? `오른쪽 아래 공유(또는 ⋯) 버튼에서 「Safari로 열기」를 눌러 주세요.` : `주소를 복사해 Chrome에서 열어 주세요.`;
+    }
+  }
+}
+const PZ_SAVE_GAME_DIR = [`saves`, `mkxp-z`, `mkxp-z`, `mkxp-z`, `Saves`, `Pokemon Z-`];
+async function pzSaveDirHandle(create) {
+  let d = Bn;
+  for (const n of PZ_SAVE_GAME_DIR) d = await d.getDirectoryHandle(n, { create });
+  return d;
+}
+async function pzShowSaveInfo() {
+  const el = PZ.$(`pz-saveinfo`);
+  let latest = 0, count = 0;
+  try {
+    const d = await pzSaveDirHandle(false);
+    for await (const [n, h] of d.entries()) {
+      if (h.kind === `file` && /^Game.*\.rxdata$/i.test(n)) { count++; const f = await h.getFile(); latest = Math.max(latest, f.lastModified); }
+    }
+  } catch (e) {}
+  let persisted = null;
+  try { persisted = navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (e) {}
+  const when = latest ? new Date(latest).toLocaleString(`ko-KR`, { month: `numeric`, day: `numeric`, hour: `2-digit`, minute: `2-digit` }) : ``;
+  el.innerHTML = (count ? `💾 저장된 게임 있음 — 마지막 저장 ${when}` : `💾 아직 저장된 게임이 없습니다. 게임 안 메뉴에서 「저장」을 고르세요.`) +
+    (persisted === false ? `<br><span style="color:#e3b341">이 브라우저가 저장 공간 보호를 아직 허락하지 않았습니다. 홈 화면에 추가하면 보호받기 쉽습니다.</span>` : persisted ? `<br>저장 공간 보호: 켜짐` : ``);
+}
+async function pzExportSaves() {
+  const files = [];
+  const toB64 = (u8) => { let s = ``; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const walk = async (dir, rel) => {
+    for await (const [n, h] of dir.entries()) {
+      const r = rel ? rel + `/` + n : n;
+      if (h.kind === `directory`) await walk(h, r);
+      else files.push({ path: r, data: toB64(new Uint8Array(await (await h.getFile()).arrayBuffer())) });
+    }
+  };
+  try { await walk(await pzSaveDirHandle(false), ``); } catch (e) {}
+  if (!files.some((f) => /^Game.*\.rxdata$/i.test(f.path))) { alert(`내보낼 세이브가 없습니다.`); return; }
+  const blob = new Blob([JSON.stringify({ format: `pz-save-1`, saved: new Date().toISOString(), files })], { type: `application/json` });
+  const a = document.createElement(`a`);
+  const d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `pokemonz-save-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, `0`)}${String(d.getDate()).padStart(2, `0`)}-${String(d.getHours()).padStart(2, `0`)}${String(d.getMinutes()).padStart(2, `0`)}.pzsave`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function pzImportSaves(file) {
+  let j;
+  try { j = JSON.parse(await file.text()); } catch (e) { alert(`세이브 파일을 읽지 못했습니다.`); return; }
+  if (!j || j.format !== `pz-save-1` || !Array.isArray(j.files)) { alert(`포켓몬 Z 웹 세이브 파일(.pzsave)이 아닙니다.`); return; }
+  if (!confirm(`지금 기기에 있는 세이브를 이 파일(${j.saved ? new Date(j.saved).toLocaleString(`ko-KR`) : `날짜 모름`})로 덮어쓸까요?`)) return;
+  const fromB64 = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const w = new Worker(new URL(`./builder.js`, import.meta.url));
+  const ok = await new Promise((resolve) => {
+    w.onmessage = (ev) => resolve(ev.data.type === `done`);
+    w.onerror = () => resolve(false);
+    w.postMessage({ type: `write`, files: j.files.filter((f) => typeof f.path === `string` && !f.path.split(`/`).includes(`..`)).map((f) => ({ path: [...PZ_SAVE_GAME_DIR, ...f.path.split(`/`)], data: fromB64(f.data) })) });
+  });
+  w.terminate();
+  alert(ok ? `세이브를 가져왔습니다.` : `세이브를 쓰지 못했습니다.`);
+  pzShowSaveInfo();
+}
+const pzAskPersist = () => { try { navigator.storage.persist && navigator.storage.persist().then(() => pzShowSaveInfo()); } catch (e) {} };
+
 // ---- setup / ready screen ----
 Mn.stop();
 await new Promise(async (resolve) => {
-  PZ.$(`pz-start`).onclick = () => resolve();
-  PZ.$(`pz-install`).onclick = async () => { if (await pzBuild()) pzShow(`pz-ready`); };
+  PZ.$(`pz-start`).onclick = () => { pzAskPersist(); resolve(); };
+  PZ.$(`pz-export`).onclick = () => pzExportSaves();
+  PZ.$(`pz-import`).onclick = () => PZ.$(`pz-import-file`).click();
+  PZ.$(`pz-import-file`).onchange = (e) => { const f = e.target.files[0]; e.target.value = ``; if (f) pzImportSaves(f); };
+  PZ.$(`pz-install`).onclick = async () => { pzAskPersist(); if (await pzBuild()) { pzShow(`pz-ready`); pzShowSaveInfo(); } };
   PZ.$(`pz-reinstall`).onclick = () => pzShow(`pz-setup`);
   const retries = Number(sessionStorage.getItem(`pz-retry`) || 0);
   // 엔진 시작이 멈춰 자동으로 다시 불러온 경우에는 다시 누르게 하지 않고 바로 이어서 시작한다(최대 5번).
@@ -176,6 +254,7 @@ await new Promise(async (resolve) => {
     PZ.$(`pz-note`).style.display = `block`;
   }
   pzShow((await pzInstalled()) ? `pz-ready` : `pz-setup`);
+  pzShowSaveInfo();
 });
 PZ.ui.style.display = `none`;
 Nn !== null && Mn.spin(Nn);
