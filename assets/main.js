@@ -490,19 +490,65 @@ setInterval(pzSyncSaves, 3000);
 document.addEventListener(`visibilitychange`, () => { if (document.visibilityState === `hidden`) pzSyncSaves(); });
 window.addEventListener(`pagehide`, () => { pzSyncSaves(); });
 Fn.destroy(); Mn.stop();
-var Q = document.getElementById(`gamepad-target`);
-const pzBtn = (id, text, position, button, radius) => new h({ id, text, parentElement: Q, radius: radius ?? 24, position, onInput: (e) => { (e.isActive ? Z.pressDown : Z.pressUp).call(Z, { button }); } });
-oe === `touch` && Q !== null && new g([
-  pzBtn(`gamepad-c`, `확인`, { bottom: `40px`, right: `30px` }, `a`, 30),
-  pzBtn(`gamepad-b`, `취소`, { bottom: `110px`, right: `95px` }, `b`, 26),
-  pzBtn(`gamepad-a`, `A`, { bottom: `30px`, right: `120px` }, `x`, 20),
-  pzBtn(`gamepad-x`, `X`, { bottom: `170px`, right: `30px` }, `y`, 18),
-  pzBtn(`gamepad-down`, `▼`, { bottom: `25px`, left: `75px` }, `down`),
-  pzBtn(`gamepad-left`, `◀`, { bottom: `75px`, left: `25px` }, `left`),
-  pzBtn(`gamepad-right`, `▶`, { bottom: `75px`, left: `125px` }, `right`),
-  pzBtn(`gamepad-up`, `▲`, { bottom: `125px`, left: `75px` }, `up`),
-  new h({ id: `gamepad-fast-forward`, text: `»`, parentElement: Q, radius: 20, position: { top: `20px`, right: `20px` }, onInput: (e) => { e.isActive && Z.sendCommand(`FAST_FORWARD`); } }),
-]);
+// ---- 화면 조작 패드(터치 기기) ----
+{
+  const touch = (window.matchMedia && matchMedia(`(pointer: coarse)`).matches) || `ontouchstart` in window;
+  const pad = PZ.$(`pz-pad`);
+  if (touch && pad) {
+    pad.classList.add(`on`);
+    document.body.classList.add(`pz-touch`);
+    const press = (b, on) => { try { (on ? Z.pressDown : Z.pressUp).call(Z, { button: b }); } catch (e) {} };
+    const vib = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
+    // 일반 버튼(여러 손가락 동시 입력 가능)
+    for (const el of pad.querySelectorAll(`[data-btn]`)) {
+      const b = el.dataset.btn, ids = new Set();
+      el.addEventListener(`pointerdown`, (e) => {
+        e.preventDefault();
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}
+        ids.add(e.pointerId);
+        if (ids.size === 1) { press(b, true); el.classList.add(`down`); vib(); }
+      });
+      const up = (e) => { if (!ids.delete(e.pointerId)) return; if (ids.size === 0) { press(b, false); el.classList.remove(`down`); } };
+      for (const t of [`pointerup`, `pointercancel`, `lostpointercapture`]) el.addEventListener(t, up);
+    }
+    // 빨리감기(켜고 끄기)
+    const ff = PZ.$(`pz-ff`);
+    ff.addEventListener(`pointerdown`, (e) => { e.preventDefault(); vib(); try { Z.sendCommand(`FAST_FORWARD`); } catch (err) {} ff.classList.toggle(`lit`); });
+    // 십자 방향키: 손가락을 떼지 않고 밀어서 방향을 바꿀 수 있다
+    const dp = PZ.$(`pz-dpad`), cur = new Set();
+    let pid = null;
+    const setDirs = (want) => {
+      let changed = false;
+      for (const d of [`up`, `down`, `left`, `right`]) {
+        if (want.has(d) && !cur.has(d)) { press(d, true); cur.add(d); changed = true; }
+        else if (!want.has(d) && cur.has(d)) { press(d, false); cur.delete(d); changed = true; }
+      }
+      dp.dataset.dir = [...cur].join(` `);
+      return changed;
+    };
+    const dirOf = (e) => {
+      const r = dp.getBoundingClientRect();
+      const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+      const s = new Set();
+      if (Math.hypot(x, y) < r.width * 0.1) return s;
+      const ang = Math.atan2(y, x) * 180 / Math.PI;
+      s.add(ang > -45 && ang <= 45 ? `right` : ang > 45 && ang <= 135 ? `down` : ang > -135 && ang <= -45 ? `up` : `left`);
+      return s;
+    };
+    dp.addEventListener(`pointerdown`, (e) => {
+      e.preventDefault();
+      if (pid !== null) return;
+      pid = e.pointerId;
+      try { dp.setPointerCapture(pid); } catch (err) {}
+      if (setDirs(dirOf(e))) vib();
+    });
+    dp.addEventListener(`pointermove`, (e) => { if (e.pointerId === pid && setDirs(dirOf(e))) vib(); });
+    const end = (e) => { if (e.pointerId !== pid) return; pid = null; setDirs(new Set()); };
+    for (const t of [`pointerup`, `pointercancel`, `lostpointercapture`]) dp.addEventListener(t, end);
+    // 화면을 꺼도 눌린 채 남지 않게
+    document.addEventListener(`visibilitychange`, () => { if (document.visibilityState === `hidden`) { setDirs(new Set()); for (const el of pad.querySelectorAll(`[data-btn].down`)) { press(el.dataset.btn, false); el.classList.remove(`down`); } } });
+  }
+}
 // ---- 글자 입력(이름 등): 숫자패드 키로 유니코드 코드포인트를 보내고 pz_fix.rb가 글자로 바꾼다 ----
 const pzSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function pzKey(code, key) {
@@ -531,7 +577,6 @@ async function pzSendText(text) {
         if (document.fullscreenElement || document.webkitFullscreenElement) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
         else {
           await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
-          try { await screen.orientation.lock(`landscape`); } catch (e) {}
         }
       } catch (e) {}
       setTimeout(() => { try { Z.getCanvas().focus({ preventScroll: true }); } catch (e) {} }, 100);

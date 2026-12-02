@@ -69,6 +69,70 @@
         background: #e5534b; color: #fff;
       }
       #pz-kbd .kbd-row button.ghost { background: #30363d; color: #e6edf3; }
+
+      /* ---- 조작 패드 ---- */
+      :root { --G: 0px; }
+      #pz-pad { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
+        --S: min(34vh, 22vw); font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+      #pz-pad.on { display: block; }
+      #pz-pad > * { position: absolute; }
+      #pz-pad-bg { display: none; }
+      #pz-dpad { width: var(--S); height: var(--S); pointer-events: auto; touch-action: none; transition: transform .06s; filter: drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+      #pz-dpad .bar { position: absolute; border-radius: calc(var(--S) * .08);
+        background: linear-gradient(180deg, #4a505c 0%, #2c3038 55%, #23262d 100%);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #111318; }
+      #pz-dpad .bar.h { left: 0; right: 0; top: 33.3%; height: 33.4%; }
+      #pz-dpad .bar.v { top: 0; bottom: 0; left: 33.3%; width: 33.4%; }
+      #pz-dpad .hub { position: absolute; left: 39%; top: 39%; width: 22%; height: 22%; border-radius: 50%;
+        background: radial-gradient(circle at 50% 40%, #1d2026, #2d323b); box-shadow: inset 0 2px 3px rgba(0,0,0,.6); }
+      #pz-dpad .ar { position: absolute; width: 33.4%; height: 33.4%; display: flex; align-items: center; justify-content: center;
+        font-size: calc(var(--S) * .13); color: rgba(255,255,255,.55); text-shadow: 0 -1px 0 rgba(0,0,0,.6); transition: color .06s, text-shadow .06s; }
+      #pz-dpad .ar.up { left: 33.3%; top: 0; } #pz-dpad .ar.down { left: 33.3%; bottom: 0; }
+      #pz-dpad .ar.left { left: 0; top: 33.3%; } #pz-dpad .ar.right { right: 0; top: 33.3%; }
+      #pz-dpad[data-dir~="up"] { transform: perspective(400px) rotateX(10deg); }
+      #pz-dpad[data-dir~="down"] { transform: perspective(400px) rotateX(-10deg); }
+      #pz-dpad[data-dir~="left"] { transform: perspective(400px) rotateY(-10deg); }
+      #pz-dpad[data-dir~="right"] { transform: perspective(400px) rotateY(10deg); }
+      #pz-dpad[data-dir~="up"] .ar.up, #pz-dpad[data-dir~="down"] .ar.down, #pz-dpad[data-dir~="left"] .ar.left, #pz-dpad[data-dir~="right"] .ar.right {
+        color: #fff; text-shadow: 0 0 10px #ff6b5e, 0 0 2px #fff; }
+      #pz-act { width: var(--S); height: var(--S); pointer-events: none; }
+      #pz-act .round { position: absolute; border-radius: 50%; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center;
+        color: #fff; font-weight: 800; letter-spacing: -.02em; text-shadow: 0 1px 2px rgba(0,0,0,.45); transition: transform .05s, box-shadow .05s; }
+      #pz-c { width: 46%; height: 46%; right: 2%; top: 8%; font-size: calc(var(--S) * .12);
+        background: radial-gradient(circle at 35% 28%, #ff9b8f 0%, #ef5b4f 38%, #c0392b 75%, #962a20 100%);
+        box-shadow: inset 0 2px 2px rgba(255,255,255,.35), inset 0 -4px 6px rgba(0,0,0,.25), 0 5px 0 #6b1d16, 0 9px 16px rgba(0,0,0,.45); }
+      #pz-b { width: 40%; height: 40%; left: 6%; bottom: 8%; font-size: calc(var(--S) * .105);
+        background: radial-gradient(circle at 35% 28%, #b7c3ff 0%, #6f82f0 38%, #4a5bc9 75%, #33409a 100%);
+        box-shadow: inset 0 2px 2px rgba(255,255,255,.35), inset 0 -4px 6px rgba(0,0,0,.25), 0 5px 0 #222b6e, 0 9px 16px rgba(0,0,0,.45); }
+      #pz-c.down { transform: translateY(4px); box-shadow: inset 0 2px 6px rgba(0,0,0,.35), 0 1px 0 #6b1d16, 0 3px 6px rgba(0,0,0,.4); filter: brightness(.95); }
+      #pz-b.down { transform: translateY(4px); box-shadow: inset 0 2px 6px rgba(0,0,0,.35), 0 1px 0 #222b6e, 0 3px 6px rgba(0,0,0,.4); filter: brightness(.95); }
+      #pz-pills { display: flex; gap: 10px; pointer-events: none; }
+      #pz-pills .pill { pointer-events: auto; touch-action: none; min-width: 46px; height: 30px; padding: 0 12px; box-sizing: border-box; border-radius: 15px;
+        display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #d0d7de;
+        background: linear-gradient(180deg, #3a404a, #262a31); box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 3px 0 #111318, 0 5px 10px rgba(0,0,0,.35);
+        transition: transform .05s; }
+      #pz-pills .pill.down { transform: translateY(2px); box-shadow: inset 0 1px 3px rgba(0,0,0,.5), 0 1px 0 #111318; }
+      #pz-pills .pill.lit { background: linear-gradient(180deg, #f2cc60, #d29922); color: #1c1300; }
+      /* 가로: 게임 양옆에 겹쳐 둔다 */
+      @media (orientation: landscape) {
+        #pz-pad { opacity: .82; }
+        #pz-dpad { left: max(2.5vw, env(safe-area-inset-left)); bottom: 7vh; }
+        #pz-act { right: max(2.5vw, env(safe-area-inset-right)); bottom: 7vh; }
+        #pz-pills { right: max(2.5vw, env(safe-area-inset-right)); top: 12px; }
+      }
+      /* 세로: 게임은 위, 조작 패널은 아래 */
+      @media (orientation: portrait) {
+        :root { --G: min(75vw, 58vh); }
+        body.pz-touch #nostalgist-canvas, body.pz-touch canvas#canvas { height: var(--G) !important; }
+        #pz-pad { --S: min(42vw, 27vh); }
+        #pz-pad-bg { display: block; left: 0; right: 0; top: var(--G); bottom: 0;
+          background: linear-gradient(180deg, #1b1f27 0%, #12151b 100%); border-top: 1px solid #2d333b; box-shadow: inset 0 10px 18px -12px rgba(0,0,0,.8); }
+        #pz-dpad { left: 6vw; top: calc(var(--G) + (100dvh - var(--G) - var(--S)) / 2 - 2vh); }
+        #pz-act { right: 6vw; top: calc(var(--G) + (100dvh - var(--G) - var(--S)) / 2 - 2vh); }
+        #pz-pills { left: 50%; transform: translateX(-50%); bottom: max(3vh, calc(env(safe-area-inset-bottom) + 10px)); }
+        body.pz-touch #pz-kbd-btn, body.pz-touch #pz-fs-btn { top: calc(var(--G) + 12px); }
+        body.pz-touch #pz-kbd-busy { top: calc(var(--G) + 16px); }
+      }
       #pz-fatal {
         display: none; position: fixed; inset: 0; z-index: 20; padding: 24px; background: #0d1117;
         color: #ff7b72; font: 16px/1.6 system-ui, sans-serif;
@@ -91,6 +155,22 @@
     <div id="pz-status" style="display:none; position: fixed; left: 0; right: 0; bottom: 18%; z-index: 4; text-align: center; color: #c9d1d9; font: 15px system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; pointer-events: none;"></div>
     <canvas id="nostalgist-canvas" style="position: fixed; left: 0; top: 0; width: 100%; height: 100%"></canvas>
     <div id="gamepad-target"></div>
+    <div id="pz-pad" aria-hidden="true">
+      <div id="pz-pad-bg"></div>
+      <div id="pz-dpad">
+        <div class="bar h"></div><div class="bar v"></div><div class="hub"></div>
+        <span class="ar up">▲</span><span class="ar down">▼</span><span class="ar left">◀</span><span class="ar right">▶</span>
+      </div>
+      <div id="pz-act">
+        <div id="pz-b" class="round" data-btn="b"><span>취소</span></div>
+        <div id="pz-c" class="round" data-btn="a"><span>확인</span></div>
+      </div>
+      <div id="pz-pills">
+        <div class="pill" data-btn="x">A</div>
+        <div class="pill" data-btn="y">X</div>
+        <div class="pill" id="pz-ff">»</div>
+      </div>
+    </div>
 
     <div id="pz-ui">
       <div class="card">
@@ -142,7 +222,7 @@
           <h1>포켓몬 Z</h1>
           <p class="sub">설치되어 있습니다. 저장 데이터는 이 브라우저에 남습니다. 브라우저의 사이트 데이터를 지우면 함께 지워집니다.</p>
           <ul>
-            <li>가로 화면을 권장합니다. 화면 버튼: 확인 / 취소 / A / X / 방향키</li>
+            <li>가로·세로 모두 됩니다. 화면 버튼: 방향키 / 확인 / 취소(메뉴) / A / X / » 빨리감기</li>
             <li>키보드: 방향키, Z = 확인, X = 취소, Shift = A</li>
             <li>처음 시작할 때 엔진(약 43MB)을 내려받습니다.</li>
           </ul>
